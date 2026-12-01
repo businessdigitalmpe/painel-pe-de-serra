@@ -416,7 +416,7 @@ details.day > summary span:first-child { flex: 1; }
   const viewAdmin = (P) => {
     $('#titulo').textContent = 'Vendas Pé de Serra';
     const sDe = dateIn(), sAte = dateIn(), sVend = mk('select'), sForma = mk('select'), sTipo = mk('select'), sSec = mk('select'); const lp = botaoLimpar();
-    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['alertas', 'Alertas']],
+    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['alertas', 'Alertas']],
       [campo('f-de', 'De', sDe), campo('f-ate', 'Até', sAte), campo('f-vend', 'Vendedor', sVend), campo('f-forma', 'Forma de pagamento', sForma), campo('f-tipo', 'Tipo de nota', sTipo), campo('f-secao', 'Seção (mercadorias)', sSec), lp.f]);
     const busca = { v: '' }; let romSel = '';
     const notas = (m) => Object.keys(P.vendedores).flatMap((vend) => ((P.vendedores[vend][m] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, vend, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) }))));
@@ -534,6 +534,25 @@ details.day > summary span:first-child { flex: 1; }
         [...mm.values()].sort((a, b) => b.v - a.v).map((x) => [x.m, x.forn, int(x.q), brl.format(x.v), int(vq.get(x.m.toUpperCase()) || 0)])));
       c4x.append(cps.length ? s4 : mk('div', 'empty', 'Nenhuma compra no período.'), mk('p', 'note', 'Segue os filtros de período e seção. Vendedor, forma de pagamento e tipo de nota não se aplicam às compras.'));
       pc.append(kc, gc, c3x, c4x);
+
+      // Transferência Bombear (fora do faturamento, da comissão e do resultado da loja; segue só o período)
+      const pb = paineis.bombear; pb.replaceChildren();
+      const bn = ((P.bombear || {})[m] || []).filter((b) => naData(b.d, de, ate));
+      const bTot = sum(bn, (b) => b.v), bIt = bn.flatMap((b) => b.i), bCusto = sum(bIt, (i) => (i.c != null ? i.c : 0)), bVc = sum(bIt, (i) => (i.c != null ? i.v : 0));
+      const kb = mk('div', 'kpis');
+      kb.append(kpi('Total transferido', brl.format(bTot), bn.length + (bn.length === 1 ? ' nota' : ' notas') + ' para a Bombear', 'a'),
+        kpi('Itens', int(sum(bIt.filter((i) => i.m), (i) => i.q || 0)), 'unidades em ' + new Set(bIt.filter((i) => i.m).map((i) => i.m)).size + ' mercadorias'),
+        kpi('Custo dos itens', brl.format(bCusto), bVc ? 'itens com custo · ' + brl.format(bVc) + ' faturados' : 'sem custo cadastrado', 'g'),
+        kpi('Diferença sobre o custo', bVc ? brl.format(bVc - bCusto) : '—', bVc ? pct((bVc - bCusto) / bVc) + ' do valor com custo' : ''));
+      const nb = card('bombear-notas', 'Notas de transferência', 'wide');
+      nb.append(mk('p', 'note', 'Vendas para a Bombear. Não entram no faturamento, na meta, na comissão nem nas mercadorias e margem da loja. A lista de notas fica em _processado/transferencias_bombear.csv.'));
+      nb.append(bn.length ? tabela([['Data'], ['Nota'], ['Lançada por'], ['Pagamento'], ['Itens', 1], ['Valor', 1]], bn.map((b) => [dataBR(b.d), b.t, b.vend, b.f, int(b.i.length), brl.format(b.v)]), ['Total', '', '', '', int(bIt.length), brl.format(bTot)]) : mk('div', 'empty', 'Nenhuma transferência no período.'));
+      const agB = agregar(bIt);
+      const mb = card('bombear-merc', 'Mercadorias transferidas', 'wide'); const sb = mk('div', 'scroll');
+      sb.append(tabela([['Mercadoria'], ['Seção'], ['Qtd', 1], ['Valor', 1], ['Custo', 1]],
+        agB.merc.map((x) => { const c = sum(bIt.filter((i) => i.m === x.m && i.c != null), (i) => i.c); return [x.m, (bIt.find((i) => i.m === x.m) || {}).s || '', String(x.q).replace('.', ','), brl.format(x.v), x.mg == null ? '—' : brl.format(c)]; })));
+      mb.append(agB.merc.length ? sb : mk('div', 'empty', 'Sem mercadorias no período.'));
+      pb.append(kb, nb, mb);
 
       // Alertas (filtrados por período e vendedor)
       const pa = paineis.alertas; pa.replaceChildren(); const A0 = (P.alertas || {})[m];
