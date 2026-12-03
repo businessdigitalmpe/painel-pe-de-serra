@@ -345,6 +345,17 @@ details.day > summary span:first-child { flex: 1; }
     gm.append(m3); pm.append(gm);
   };
 
+  // Top 10 mais vendidos por quantidade, sem valores em reais
+  const top10 = (itens, nota) => {
+    const q = new Map(); itens.forEach((i) => { if (i.m) q.set(i.m, (q.get(i.m) || 0) + (i.q || 0)); });
+    const l = [...q].sort((a, b) => b[1] - a[1]).slice(0, 10); const c = card('top10', 'Top 10 mais vendidos', 'wide');
+    if (!l.length) { c.append(mk('div', 'empty', 'Sem mercadorias no período.')); return c; }
+    const mx = l[0][1] || 1; const w = mk('div', 'bars');
+    l.forEach(([m, qt], i) => { const r = mk('div', 'brow'); const t = mk('div', 'track'); const b = mk('i'); b.style.width = (qt / mx * 100) + '%'; t.append(b);
+      r.append(mk('div', 'name', (i + 1) + 'º  ' + m), t, mk('div', 'num', int(Math.round(qt * 100) / 100) + ' un.')); w.append(r); });
+    c.append(w, mk('p', 'note', nota)); return c;
+  };
+
   // ---------- estrutura comum: filtros + abas ----------
   const montar = (P, abas, extraFiltros) => {
     const app = $('#app'); app.replaceChildren(); charts.length = 0;
@@ -398,9 +409,9 @@ details.day > summary span:first-child { flex: 1; }
       const tipos = {}; ns.forEach((n) => { tipos[n.tipo] = (tipos[n.tipo] || 0) + n.v; });
       const c2 = card('tipos', 'Por tipo de lançamento');
       c2.append(barras(Object.entries(tipos).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ nome: k === 'Caderno' ? 'Caderno (manual)' : k, v, txt: brl.format(v), sub: pct(v / (fat || 1)) }))), mk('p', 'note', ns.length + ' lançamentos no período.'));
-      const grid = mk('div', 'grid'); grid.append(c1, c2); pv.append(kp, grid);
-      colunas(ch, dias.map((x) => ({ label: diaCurto(x), full: x.d, partes: [{ s: P.nome, v: x.total }] })), [P.nome]);
       const its = (L.itens || []).filter((x) => naData(x[0], de, ate) && (!sSec.value || x[4] === sSec.value)).map((x) => ({ m: x[1], q: x[2], v: x[3], s: x[4] }));
+      const grid = mk('div', 'grid'); grid.append(c1, c2, top10(its, 'Mercadorias mais vendidas pela loja no período, por quantidade.')); pv.append(kp, grid);
+      colunas(ch, dias.map((x) => ({ label: diaCurto(x), full: x.d, partes: [{ s: P.nome, v: x.total }] })), [P.nome]);
       const ag = agregar(its); painelMerc(paineis.merc, ag.merc, ag.secoes, false, busca);
       const pr = paineis.romaneio; pr.replaceChildren(); const cr = card('romaneio', 'Suas vendas, dia a dia', 'wide'); const host = mk('div');
       cr.append(mk('p', 'note', 'Cada lançamento contabilizado no período. As vendas do caderno de caixa registram o total por forma de pagamento, não nota a nota. Toque no dia para abrir.'), ctrlRomaneio(host), host);
@@ -458,7 +469,7 @@ details.day > summary span:first-child { flex: 1; }
       const formas = [...fm.values()].sort((a, b) => b.v - a.v);
       const c3 = card('pag-resumo', 'Formas de pagamento');
       c3.append(barras(formas.slice(0, 6).map((f) => ({ nome: f.f, v: f.v, txt: brl.format(f.v), sub: pct(f.v / (R.fat || 1)) })), 'g'), mk('p', 'note', 'As 6 maiores. Veja todas na aba Pagamentos.'));
-      grid.append(c2, c3); pv.append(kp, grid);
+      grid.append(c2, c3, top10(ns.filter((n) => n.tipo !== 'Caderno').flatMap((n) => n.i).filter((i) => !sSec.value || (i.m && i.s === sSec.value)), 'Por quantidade, seguindo os filtros acima. Vendas do caderno não têm detalhe de mercadoria.')); pv.append(kp, grid);
       const mapa = new Map();
       ns.forEach((n) => { const e = mapa.get(n.iso) || { iso: n.iso, label: n.iso.slice(8), full: n.dl, partes: new Map() }; e.partes.set(n.vend, (e.partes.get(n.vend) || 0) + n.v); mapa.set(n.iso, e); });
       colunas(ch, [...mapa.values()].sort((a, b) => (a.iso < b.iso ? -1 : 1)).map((e) => ({ label: e.label, full: e.full, partes: nomes.filter((n) => e.partes.has(n)).map((n) => ({ s: n, v: e.partes.get(n) })) })), nomes);
