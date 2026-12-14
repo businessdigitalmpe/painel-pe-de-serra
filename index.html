@@ -103,6 +103,8 @@ td.n, th.n { text-align: right; white-space: nowrap; }
 tfoot td { font-weight: 600; border-bottom: none; }
 .tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
 .tools > .f { flex: 1 1 14rem; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.farol { white-space: nowrap; font-weight: 600; font-size: .82rem; }
 
 /* Romaneio */
 details.day { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -427,9 +429,9 @@ details.day > summary span:first-child { flex: 1; }
   const viewAdmin = (P) => {
     $('#titulo').textContent = 'Vendas Pé de Serra';
     const sDe = dateIn(), sAte = dateIn(), sVend = mk('select'), sForma = mk('select'), sTipo = mk('select'), sSec = mk('select'); const lp = botaoLimpar();
-    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['alertas', 'Alertas']],
+    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['estoque', 'Estoque'], ['alertas', 'Alertas']],
       [campo('f-de', 'De', sDe), campo('f-ate', 'Até', sAte), campo('f-vend', 'Vendedor', sVend), campo('f-forma', 'Forma de pagamento', sForma), campo('f-tipo', 'Tipo de nota', sTipo), campo('f-secao', 'Seção (mercadorias)', sSec), lp.f]);
-    const busca = { v: '' }; let romSel = '';
+    const busca = { v: '' }; let romSel = ''; const estF = { st: 'alertas', sec: '', q: '' };
     const notas = (m) => Object.keys(P.vendedores).flatMap((vend) => ((P.vendedores[vend][m] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, vend, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) }))));
     const prepMes = () => {
       const m = sMes.value; sDe.min = sAte.min = m + '-01'; sDe.max = sAte.max = fimMes(m); sDe.value = sAte.value = '';
@@ -564,6 +566,46 @@ details.day > summary span:first-child { flex: 1; }
         agB.merc.map((x) => { const c = sum(bIt.filter((i) => i.m === x.m && i.c != null), (i) => i.c); return [x.m, (bIt.find((i) => i.m === x.m) || {}).s || '', String(x.q).replace('.', ','), brl.format(x.v), x.mg == null ? '—' : brl.format(c)]; })));
       mb.append(agB.merc.length ? sb : mk('div', 'empty', 'Sem mercadorias no período.'));
       pb.append(kb, nb, mb);
+
+      // Estoque: farol (foto do estoque; não segue os filtros de mês e período)
+      const pk = paineis.estoque; pk.replaceChildren(); const E = P.estoque;
+      if (!E) { pk.append(mk('div', 'empty', 'Sem relatório de estoque.')); }
+      else {
+        const ST = { zerado: ['Zerado', '#d92d20', 1], critico: ['Crítico', '#f04438', 2], atencao: ['Atenção', '#f2a705', 3], negativo: ['Saldo negativo', '#7a5af8', 4], ok: ['OK', '#4cbf1f', 6], parado: ['Parado', '#98a2b3', 5], sem_giro_zerado: ['Sem estoque e sem venda', '#d0d5dd', 7] };
+        const L2 = E.itens.map(([cod, m, s, disp, res, cu, qv, ult, st, cob]) => ({ cod, m, s, disp, res, cu, qv, ult, st, cob }));
+        const cnt = (k) => L2.filter((x) => x.st === k).length;
+        const valor = (l) => sum(l.filter((x) => x.disp > 0), (x) => x.disp * x.cu);
+        const ke = mk('div', 'kpis');
+        ke.append(kpi('Zerados que vendem', int(cnt('zerado')), 'sem estoque e com venda nos últimos ' + E.janela + ' dias', 'a'),
+          kpi('Críticos', int(cnt('critico')), 'menos de ' + E.critico + ' dias de estoque ou até 1 unidade', 'a'),
+          kpi('Atenção', int(cnt('atencao')), 'menos de ' + E.atencao + ' dias ou até 3 unidades'),
+          kpi('OK', int(cnt('ok')), 'estoque para ' + E.atencao + ' dias ou mais', 'g'),
+          kpi('Saldo negativo', int(cnt('negativo')), 'vendeu mais do que entrou no MIX'),
+          kpi('Parados', int(cnt('parado')), brl.format(valor(L2.filter((x) => x.st === 'parado'))) + ' em custo sem venda há ' + E.janela + ' dias'),
+          kpi('Valor em estoque', brl.format(valor(L2)), 'a preço de custo · ' + int(L2.length) + ' mercadorias ativas', 'g'));
+        const ce = card('estoque-farol', 'Farol do estoque', 'wide');
+        const sSt = mk('select'); [['alertas', 'Só alertas (zerados, críticos e atenção)'], ['', 'Todos'], ...Object.entries(ST).sort((a, b) => a[1][2] - b[1][2]).map(([k, v]) => [k, v[0]])].forEach(([v, t]) => sSt.append(new Option(t, v))); sSt.value = estF.st;
+        const sS2 = mk('select'); sS2.append(new Option('Todas', '')); [...new Set(L2.map((x) => x.s))].sort().forEach((x) => sS2.append(new Option(x, x))); sS2.value = estF.sec;
+        const iq = mk('input'); iq.type = 'search'; iq.value = estF.q;
+        const tl = mk('div', 'tools noprint'); tl.append(campo('e-st', 'Farol', sSt), campo('e-sec', 'Seção', sS2), campo('e-busca', 'Buscar mercadoria', iq));
+        const cont = mk('p', 'note'); const tw = mk('div', 'scroll');
+        const fill = () => {
+          estF.st = sSt.value; estF.sec = sS2.value; estF.q = iq.value; const q = estF.q.trim().toUpperCase();
+          const l = L2.filter((x) => (estF.st === 'alertas' ? ['zerado', 'critico', 'atencao'].includes(x.st) : !estF.st || x.st === estF.st) && (!estF.sec || x.s === estF.sec) && (!q || x.m.toUpperCase().includes(q)))
+            .sort((a, b) => ST[a.st][2] - ST[b.st][2] || (a.cob ?? 1e9) - (b.cob ?? 1e9) || b.qv - a.qv);
+          const t = mk('table'); const th = mk('thead'); const hr = mk('tr');
+          [['Farol'], ['Mercadoria'], ['Seção'], ['Disponível', 1], ['Reservado', 1], ['Vendido em ' + E.janela + ' dias', 1], ['Dura (dias)', 1], ['Última venda'], ['Custo em estoque', 1]].forEach(([c, n]) => hr.append(mk('th', n ? 'n' : '', c))); th.append(hr); t.append(th);
+          const tb = mk('tbody');
+          l.slice(0, 600).forEach((x) => { const r = mk('tr'); const f = mk('td', 'farol'); const d = mk('span', 'dot'); d.style.background = ST[x.st][1]; f.append(d, document.createTextNode(ST[x.st][0]));
+            r.append(f, mk('td', '', x.m), mk('td', '', x.s), mk('td', 'n', String(x.disp).replace('.', ',')), mk('td', 'n', x.res ? String(x.res).replace('.', ',') : '—'), mk('td', 'n', x.qv ? String(x.qv).replace('.', ',') : '—'),
+              mk('td', 'n', x.cob == null ? '—' : int(x.cob)), mk('td', '', x.ult ? dataBR(x.ult) : '—'), mk('td', 'n', x.disp > 0 && x.cu ? brl.format(x.disp * x.cu) : '—')); tb.append(r); });
+          t.append(tb); tw.replaceChildren(t);
+          cont.textContent = l.length + ' mercadorias' + (l.length > 600 ? ' (mostrando as 600 primeiras; use a busca ou os filtros)' : '') + '.';
+        };
+        [sSt, sS2].forEach((e) => e.addEventListener('change', fill)); iq.addEventListener('input', fill); fill();
+        ce.append(tl, cont, tw, mk('p', 'note', 'Foto do estoque do MIX em ' + dataBR(E.data) + '. "Dura" é quantos dias o disponível aguenta no ritmo de venda dos últimos ' + E.janela + ' dias (sem Bombear e sem caderno). Saldo negativo indica entrada de mercadoria que faltou lançar no MIX ou erro de cadastro.'));
+        pk.append(ke, ce);
+      }
 
       // Alertas (filtrados por período e vendedor)
       const pa = paineis.alertas; pa.replaceChildren(); const A0 = (P.alertas || {})[m];
