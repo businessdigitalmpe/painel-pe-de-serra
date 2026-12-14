@@ -134,6 +134,24 @@ details.day > summary span:first-child { flex: 1; }
   details.day { break-inside: avoid; }
   details.day > summary { background: #0940FA !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* PDF da lista de estoque: na impressão aparece só a lista */
+#print-area { display: none; }
+@media print {
+  body.imprimindo-lista > :not(#print-area) { display: none !important; }
+  body.imprimindo-lista #print-area { display: block; color: #111; font: 10.5px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #print-area .pa-band { background: #0940FA !important; color: #fff !important; padding: 8px 10px; border-bottom: 4px solid #6DE223; margin-bottom: 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print-area h1 { margin: 0 0 2px; font: 600 15px system-ui; color: #fff; }
+  #print-area .pa-band p { margin: 0; color: #e6ebff; }
+  #print-area table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  #print-area th, #print-area td { border: 1px solid #bbb; padding: 3px 4px; color: #111; position: static; background: none; }
+  #print-area th { background: #eef1f6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print-area td.pa-c { width: 60px; } #print-area td.pa-o { width: 110px; }
+  #print-area tr { break-inside: avoid; } #print-area thead { display: table-header-group; }
+  #print-area .dot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print-area .pa-foot { margin-top: 8px; color: #444; font-size: 9.5px; }
+  @page { size: A4 landscape; margin: 10mm; }
+}
 </style>
 </head>
 <body>
@@ -588,7 +606,28 @@ details.day > summary span:first-child { flex: 1; }
         const sS2 = mk('select'); sS2.append(new Option('Todas', '')); [...new Set(L2.map((x) => x.s))].sort().forEach((x) => sS2.append(new Option(x, x))); sS2.value = estF.sec;
         const iq = mk('input'); iq.type = 'search'; iq.value = estF.q;
         const tl = mk('div', 'tools noprint'); tl.append(campo('e-st', 'Farol', sSt), campo('e-sec', 'Seção', sS2), campo('e-busca', 'Buscar mercadoria', iq));
-        const cont = mk('p', 'note'); const tw = mk('div', 'scroll');
+        const cont = mk('p', 'note'); const tw = mk('div', 'scroll'); let atual = [];
+        const bPdf = mk('button', 'btn primary', 'Gerar PDF para o estoquista'); bPdf.type = 'button';
+        const fp = mk('div', 'f'); fp.append(mk('label', '', '\u00a0'), bPdf); tl.append(fp);
+        bPdf.addEventListener('click', () => {
+          const filtro = [sSt.options[sSt.selectedIndex].text, estF.sec ? 'Seção: ' + estF.sec : '', estF.q ? 'Busca: "' + estF.q + '"' : ''].filter(Boolean).join(' · ');
+          let area = document.getElementById('print-area'); if (area) area.remove();
+          area = mk('div'); area.id = 'print-area';
+          const band = mk('div', 'pa-band'); band.append(mk('h1', '', 'Conferência de estoque · Pé de Serra Irrigação'),
+            mk('p', '', 'Filtro: ' + filtro + ' · ' + atual.length + ' mercadorias · Estoque do MIX em ' + dataBR(E.data) + ' · Gerado em ' + new Date().toLocaleDateString('pt-BR')));
+          const t = mk('table'); const th = mk('thead'); const hr = mk('tr');
+          [['Farol'], ['Código'], ['Mercadoria'], ['Seção'], ['Sistema', 1], ['Reservado', 1], ['Vendido ' + E.janela + 'd', 1], ['Dura (dias)', 1], ['Última venda'], ['Contagem'], ['Observação']].forEach(([c, n]) => hr.append(mk('th', n ? 'n' : '', c))); th.append(hr); t.append(th);
+          const tb = mk('tbody');
+          atual.forEach((x) => { const r = mk('tr'); const f = mk('td'); const dt = mk('span', 'dot'); dt.style.background = ST[x.st][1]; f.append(dt, document.createTextNode(ST[x.st][0]));
+            r.append(f, mk('td', '', x.cod), mk('td', '', x.m), mk('td', '', x.s), mk('td', 'n', String(x.disp).replace('.', ',')), mk('td', 'n', x.res ? String(x.res).replace('.', ',') : '—'), mk('td', 'n', x.qv ? String(x.qv).replace('.', ',') : '—'),
+              mk('td', 'n', x.cob == null ? '—' : int(x.cob)), mk('td', '', x.ult ? dataBR(x.ult) : '—'), mk('td', 'pa-c', ''), mk('td', 'pa-o', '')); tb.append(r); });
+          t.append(tb);
+          area.append(band, t, mk('p', 'pa-foot', '"Sistema" é o disponível no MIX. Anote em "Contagem" a quantidade encontrada na prateleira e, em "Observação", divergências, local ou necessidade de compra. Saldo negativo indica entrada de mercadoria que faltou lançar no MIX.'));
+          document.body.append(area); document.body.classList.add('imprimindo-lista');
+          const fim = () => { document.body.classList.remove('imprimindo-lista'); area.remove(); window.removeEventListener('afterprint', fim); };
+          window.addEventListener('afterprint', fim);
+          setTimeout(() => window.print(), 50);
+        });
         const fill = () => {
           estF.st = sSt.value; estF.sec = sS2.value; estF.q = iq.value; const q = estF.q.trim().toUpperCase();
           const l = L2.filter((x) => (estF.st === 'alertas' ? ['zerado', 'critico', 'atencao'].includes(x.st) : !estF.st || x.st === estF.st) && (!estF.sec || x.s === estF.sec) && (!q || x.m.toUpperCase().includes(q)))
@@ -599,7 +638,7 @@ details.day > summary span:first-child { flex: 1; }
           l.slice(0, 600).forEach((x) => { const r = mk('tr'); const f = mk('td', 'farol'); const d = mk('span', 'dot'); d.style.background = ST[x.st][1]; f.append(d, document.createTextNode(ST[x.st][0]));
             r.append(f, mk('td', '', x.m), mk('td', '', x.s), mk('td', 'n', String(x.disp).replace('.', ',')), mk('td', 'n', x.res ? String(x.res).replace('.', ',') : '—'), mk('td', 'n', x.qv ? String(x.qv).replace('.', ',') : '—'),
               mk('td', 'n', x.cob == null ? '—' : int(x.cob)), mk('td', '', x.ult ? dataBR(x.ult) : '—'), mk('td', 'n', x.disp > 0 && x.cu ? brl.format(x.disp * x.cu) : '—')); tb.append(r); });
-          t.append(tb); tw.replaceChildren(t);
+          t.append(tb); tw.replaceChildren(t); atual = l;
           cont.textContent = l.length + ' mercadorias' + (l.length > 600 ? ' (mostrando as 600 primeiras; use a busca ou os filtros)' : '') + '.';
         };
         [sSt, sS2].forEach((e) => e.addEventListener('change', fill)); iq.addEventListener('input', fill); fill();
