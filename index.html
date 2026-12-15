@@ -304,6 +304,11 @@ details.day > summary span:first-child { flex: 1; }
   const selOpts = (el, ops, todos) => { const v = el.value; el.replaceChildren(new Option(todos, '')); ops.forEach((o) => el.append(new Option(o, o))); el.value = ops.includes(v) ? v : ''; };
   const dateIn = () => { const i = mk('input'); i.type = 'date'; return i; };
   const fimMes = (mes) => { const [y, m] = mes.split('-').map(Number); return mes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'); };
+  // "todos" = todos os meses juntos
+  const mesesDe = (P, m) => (m === 'todos' ? P.meses.map((x) => x.mes) : [m]);
+  const infoDe = (P, m) => m !== 'todos' ? P.meses.find((x) => x.mes === m)
+    : { mes: 'todos', label: 'Todos os meses (' + P.meses[0].label + ' a ' + P.meses[P.meses.length - 1].label + ')', meta: P.meses.reduce((t, x) => t + (x.meta || 0), 0) || null, batida: '', taxa: null };
+  const limites = (P, m) => { const ms = mesesDe(P, m); return [ms[0] + '-01', fimMes(ms[ms.length - 1])]; };
   const naData = (iso, de, ate) => (!de || iso >= de) && (!ate || iso <= ate);
   const periodo = (de, ate) => (de && ate ? (de === ate ? ' · dia ' + dataBR(de) : ' · ' + dataBR(de) + ' a ' + dataBR(ate)) : de ? ' · a partir de ' + dataBR(de) : ate ? ' · até ' + dataBR(ate) : '');
   const botaoLimpar = () => { const b = mk('button', 'btn', 'Limpar filtros'); b.type = 'button'; const f = mk('div', 'f'); f.append(mk('label', '', ' '), b); return { f, b }; };
@@ -405,7 +410,7 @@ details.day > summary span:first-child { flex: 1; }
   const montar = (P, abas, extraFiltros) => {
     const app = $('#app'); app.replaceChildren(); charts.length = 0;
     const fil = mk('section', 'filters noprint'); fil.id = 'filtros';
-    const sMes = mk('select'); P.meses.slice().reverse().forEach((m) => sMes.append(new Option(m.label, m.mes))); fil.append(campo('f-mes', 'Mês', sMes));
+    const sMes = mk('select'); P.meses.slice().reverse().forEach((m) => sMes.append(new Option(m.label, m.mes))); if (P.meses.length > 1) sMes.append(new Option('Todos os meses', 'todos')); fil.append(campo('f-mes', 'Mês', sMes));
     (extraFiltros || []).forEach((e) => fil.append(e));
     const nav = mk('nav', 'tabs noprint'); nav.setAttribute('role', 'tablist');
     const paineis = {};
@@ -427,15 +432,17 @@ details.day > summary span:first-child { flex: 1; }
     const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['merc', 'Mercadorias da loja'], ['romaneio', 'Romaneio']],
       [campo('f-de', 'De', sDe), campo('f-ate', 'Até', sAte), campo('f-tipo', 'Tipo de nota', sTipo), campo('f-secao', 'Seção (mercadorias)', sSec), lp.f]);
     const busca = { v: '' };
-    const notas = (m) => ((P.dados[m] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) })));
+    const notas = (m) => mesesDe(P, m).flatMap((mm) => ((P.dados[mm] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) }))));
+    const lojaDe = (m) => { const ls = mesesDe(P, m).map((mm) => (P.loja || {})[mm]).filter(Boolean); return { fat: sum(ls, (x) => x.fat), dias: ls.flatMap((x) => x.dias || []), itens: ls.flatMap((x) => x.itens || []) }; };
     const prepMes = () => {
-      const m = sMes.value; sDe.min = sAte.min = m + '-01'; sDe.max = sAte.max = fimMes(m); sDe.value = sAte.value = '';
+      const m = sMes.value; [sDe.min, sDe.max] = [sAte.min, sAte.max] = limites(P, m); sDe.value = sAte.value = '';
       selOpts(sTipo, [...new Set(notas(m).map((n) => n.tipo))].sort(), 'Todos');
-      const L = (P.loja || {})[m] || { itens: [] }; selOpts(sSec, [...new Set((L.itens || []).filter((x) => x[1]).map((x) => x[4]))].sort(), 'Todas');
+      const L = lojaDe(m); selOpts(sSec, [...new Set((L.itens || []).filter((x) => x[1]).map((x) => x[4]))].sort(), 'Todas');
     };
     const draw = () => {
       charts.length = 0;
-      const m = sMes.value, info = P.meses.find((x) => x.mes === m), d = P.dados[m] || { taxa: null }, L = (P.loja || {})[m] || { fat: 0, dias: [], itens: [] };
+      const m = sMes.value, info = infoDe(P, m), L = lojaDe(m);
+      const taxaM = (mm) => (P.dados[mm] || {}).taxa; const d = { taxa: mesesDe(P, m).map(taxaM).find((t) => t != null) ?? null };
       const de = sDe.value, ate = sAte.value, porData = de || ate;
       const ns = notas(m).filter((n) => naData(n.iso, de, ate) && (!sTipo.value || n.tipo === sTipo.value));
       const nf = ns.filter((n) => n.tipo !== 'Caderno');
@@ -447,7 +454,7 @@ details.day > summary span:first-child { flex: 1; }
       kp.append(kpi('Seu faturamento', brl.format(fat), lojaFat ? pct(fat / lojaFat) + ' da loja no período' : 'sistema + caderno'));
       if (P.loja) kp.append(kpi('Faturamento da loja', brl.format(lojaFat), porData ? 'no período filtrado' : info && info.meta ? pct(L.fat / info.meta) + ' da meta de ' + brl0.format(info.meta) : 'todos os vendedores', 'a', !porData && info && info.meta ? L.fat / info.meta : null));
       kp.append(kpi('Notas emitidas', int(nf.length), 'notas do sistema', 'g'), kpi('Ticket médio', brl.format(nf.length ? fatNf / nf.length : 0), 'por nota do sistema'));
-      if (d.taxa != null) kp.append(kpi('Comissão estimada', brl.format(fat * d.taxa), pct(d.taxa) + (info && info.batida === 'sim' ? ' · meta batida' : ' · meta não batida'), 'g'));
+      if (d.taxa != null) kp.append(kpi('Comissão estimada', brl.format(sum(ns, (n) => n.v * (taxaM(n.iso.slice(0, 7)) || 0))), m === 'todos' ? 'soma da comissão de cada mês' : pct(d.taxa) + (info && info.batida === 'sim' ? ' · meta batida' : ' · meta não batida'), 'g'));
       const dias = porDia(ns); const melhor = dias.reduce((a, x) => (!a || x.total > a.total ? x : a), null);
       const c1 = card('por-dia', 'Faturamento por dia', 'wide'); const ch = mk('div', 'chart'); c1.append(ch);
       if (melhor) c1.append(mk('p', 'note', 'Melhor dia: ' + melhor.d + ' com ' + brl.format(melhor.total) + '. ' + dias.length + ' dias com venda.'));
@@ -475,24 +482,25 @@ details.day > summary span:first-child { flex: 1; }
     const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['ano', 'Comparativo do ano'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['estoque', 'Estoque'], ['alertas', 'Alertas']],
       [campo('f-de', 'De', sDe), campo('f-ate', 'Até', sAte), campo('f-vend', 'Vendedor', sVend), campo('f-forma', 'Forma de pagamento', sForma), campo('f-tipo', 'Tipo de nota', sTipo), campo('f-secao', 'Seção (mercadorias)', sSec), lp.f]);
     const busca = { v: '' }; let romSel = ''; const estF = { st: 'alertas', sec: '', q: '' };
-    const notas = (m) => Object.keys(P.vendedores).flatMap((vend) => ((P.vendedores[vend][m] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, vend, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) }))));
+    const notas = (m) => mesesDe(P, m).flatMap((mm) => Object.keys(P.vendedores).flatMap((vend) => ((P.vendedores[vend][mm] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, vend, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) })))));
+    const deMes = (obj, m) => mesesDe(P, m).flatMap((mm) => (obj || {})[mm] || []);
     const prepMes = () => {
-      const m = sMes.value; sDe.min = sAte.min = m + '-01'; sDe.max = sAte.max = fimMes(m); sDe.value = sAte.value = '';
+      const m = sMes.value; [sDe.min, sDe.max] = [sAte.min, sAte.max] = limites(P, m); sDe.value = sAte.value = '';
       const ns = notas(m);
-      selOpts(sVend, Object.keys(P.vendedores).filter((v) => P.vendedores[v][m]), 'Todos');
+      selOpts(sVend, Object.keys(P.vendedores).filter((v) => mesesDe(P, m).some((mm) => P.vendedores[v][mm])), 'Todos');
       selOpts(sForma, [...new Set(ns.map((n) => n.f))].sort(), 'Todas');
       selOpts(sTipo, [...new Set(ns.map((n) => n.tipo))].sort(), 'Todos');
       selOpts(sSec, [...new Set(ns.flatMap((n) => n.i.filter((i) => i.m).map((i) => i.s)))].sort(), 'Todas');
     };
     const draw = () => {
       charts.length = 0;
-      const m = sMes.value, info = P.meses.find((x) => x.mes === m), L = P.loja[m] || { fat: 0 };
+      const m = sMes.value, info = infoDe(P, m), L = { fat: sum(mesesDe(P, m), (mm) => (P.loja[mm] || { fat: 0 }).fat) };
       const de = sDe.value, ate = sAte.value;
       const ns = notas(m).filter((n) => naData(n.iso, de, ate) && (!sVend.value || n.vend === sVend.value) && (!sForma.value || n.f === sForma.value) && (!sTipo.value || n.tipo === sTipo.value));
       const filtrado = de || ate || sVend.value || sForma.value || sTipo.value;
-      const taxaV = (v) => (P.vendedores[v][m] || {}).taxa;
+      const taxaV = (v, mm) => mm ? (P.vendedores[v][mm] || {}).taxa : mesesDe(P, m).map((x) => (P.vendedores[v][x] || {}).taxa).find((t) => t != null);
       const res = (l) => { const nf = l.filter((n) => n.tipo !== 'Caderno'); const fat = sum(l, (n) => n.v), fatNf = sum(nf, (n) => n.v);
-        return { fat, notas: nf.length, ticket: nf.length ? fatNf / nf.length : 0, fatNf, margem: sum(nf, (n) => sum(n.i, (i) => (i.c != null ? i.v - i.c : 0))), com: sum(l, (n) => (taxaV(n.vend) ? n.v * taxaV(n.vend) : 0)) }; };
+        return { fat, notas: nf.length, ticket: nf.length ? fatNf / nf.length : 0, fatNf, margem: sum(nf, (n) => sum(n.i, (i) => (i.c != null ? i.v - i.c : 0))), com: sum(l, (n) => (taxaV(n.vend, n.iso.slice(0, 7)) ? n.v * taxaV(n.vend, n.iso.slice(0, 7)) : 0)) }; };
       const R = res(ns);
       const nomes = [...new Set(ns.map((n) => n.vend))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
       const porVend = nomes.map((n) => ({ n, r: res(ns.filter((x) => x.vend === n)), taxa: taxaV(n) })).sort((a, b) => b.r.fat - a.r.fat);
@@ -503,9 +511,9 @@ details.day > summary span:first-child { flex: 1; }
       const pv = paineis.visao; pv.replaceChildren();
       const kp = mk('div', 'kpis');
       kp.append(kpi('Faturamento', brl.format(R.fat), filtrado ? pct(R.fat / (L.fat || 1)) + ' do mês da loja' : 'sistema + caderno'));
-      if (info && info.meta) kp.append(kpi('Meta do mês', pct(L.fat / info.meta), brl.format(info.meta) + ' · ' + (info.batida === 'sim' ? 'batida' : 'não batida') + ' · mês inteiro', 'g', L.fat / info.meta));
+      if (info && info.meta) kp.append(kpi(m === 'todos' ? 'Meta do período' : 'Meta do mês', pct(L.fat / info.meta), brl.format(info.meta) + (m === 'todos' ? ' · soma das metas mensais' : ' · ' + (info.batida === 'sim' ? 'batida' : 'não batida') + ' · mês inteiro'), 'g', L.fat / info.meta));
       kp.append(kpi('Notas do sistema', int(R.notas), 'NF-e e NFC-e emitidas', 'g'), kpi('Ticket médio', brl.format(R.ticket), 'por nota do sistema'),
-        kpi('Margem bruta', brl.format(R.margem), R.fatNf ? pct(R.margem / R.fatNf) + ' das notas' : '', 'a'), kpi('Comissão estimada', brl.format(R.com), info ? pct(info.taxa) + ' sobre o faturamento' : '', 'a'));
+        kpi('Margem bruta', brl.format(R.margem), R.fatNf ? pct(R.margem / R.fatNf) + ' das notas' : '', 'a'), kpi('Comissão estimada', brl.format(R.com), m === 'todos' ? 'soma da comissão de cada mês' : info ? pct(info.taxa) + ' sobre o faturamento' : '', 'a'));
       const grid = mk('div', 'grid');
       const c1 = card('por-dia', 'Faturamento por dia', 'wide'); const ch = mk('div', 'chart'); c1.append(legenda(nomes), ch); grid.append(c1);
       const c2 = card('vend-barras', 'Faturamento por vendedor');
@@ -583,7 +591,7 @@ details.day > summary span:first-child { flex: 1; }
 
       // Compras x Vendas (segue período e seção; vendedor, forma e tipo não se aplicam)
       const pc = paineis.compras; pc.replaceChildren();
-      const cps = ((P.compras || {})[m] || []).map(([iso, nf, forn, merc, s, q, v]) => ({ iso, nf, forn, m: merc, s, q, v }))
+      const cps = deMes(P.compras, m).map(([iso, nf, forn, merc, s, q, v]) => ({ iso, nf, forn, m: merc, s, q, v }))
         .filter((c) => naData(c.iso, de, ate) && (!sSec.value || c.s === sSec.value));
       const vendP = notas(m).filter((n) => naData(n.iso, de, ate));
       const itP = vendP.filter((n) => n.tipo !== 'Caderno').flatMap((n) => n.i).filter((i) => !sSec.value || (i.m && i.s === sSec.value));
@@ -620,7 +628,7 @@ details.day > summary span:first-child { flex: 1; }
 
       // Transferência Bombear (fora do faturamento, da comissão e do resultado da loja; segue só o período)
       const pb = paineis.bombear; pb.replaceChildren();
-      const bn = ((P.bombear || {})[m] || []).filter((b) => naData(b.d, de, ate));
+      const bn = deMes(P.bombear, m).filter((b) => naData(b.d, de, ate));
       const bTot = sum(bn, (b) => b.v), bIt = bn.flatMap((b) => b.i), bCusto = sum(bIt, (i) => (i.c != null ? i.c : 0)), bVc = sum(bIt, (i) => (i.c != null ? i.v : 0));
       const kb = mk('div', 'kpis');
       kb.append(kpi('Total transferido', brl.format(bTot), bn.length + (bn.length === 1 ? ' nota' : ' notas') + ' para a Bombear', 'a'),
@@ -699,7 +707,7 @@ details.day > summary span:first-child { flex: 1; }
       }
 
       // Alertas (filtrados por período e vendedor)
-      const pa = paineis.alertas; pa.replaceChildren(); const A0 = (P.alertas || {})[m];
+      const pa = paineis.alertas; pa.replaceChildren(); const AA = mesesDe(P, m).map((mm) => (P.alertas || {})[mm]).filter(Boolean); const A0 = AA.length ? { suspeito: AA.flatMap((a) => a.suspeito), abaixo: AA.flatMap((a) => a.abaixo), semDetalhe: AA.flatMap((a) => a.semDetalhe), recuperado: sum(AA, (a) => a.recuperado), semCliente: sum(AA, (a) => a.semCliente), notas: sum(AA, (a) => a.notas) } : null;
       if (!A0) { pa.append(mk('div', 'empty', 'Sem alertas para este mês.')); return; }
       const ok = (x) => naData(x.d, de, ate) && (!sVend.value || x.vend === sVend.value);
       const A = { suspeito: A0.suspeito.filter(ok), abaixo: A0.abaixo.filter(ok), semDetalhe: A0.semDetalhe.filter(ok) };
@@ -707,7 +715,7 @@ details.day > summary span:first-child { flex: 1; }
       const ka = mk('div', 'kpis');
       ka.append(kpi('Custo suspeito no cadastro', int(A.suspeito.length) + (A.suspeito.length === 1 ? ' item' : ' itens'), 'fora do cálculo de margem', 'a'),
         kpi('Vendidos abaixo do custo', int(A.abaixo.length) + (A.abaixo.length === 1 ? ' item' : ' itens'), brl.format(perda) + ' abaixo do custo', 'a'),
-        kpi('Valor sem detalhe de itens', brl.format(semDet), A.semDetalhe.length + ' notas · ' + brl.format(A0.recuperado) + ' recuperados do CFOP no mês'),
+        kpi('Valor sem detalhe de itens', brl.format(semDet), A.semDetalhe.length + ' notas · ' + brl.format(A0.recuperado) + (m === 'todos' ? ' recuperados do CFOP' : ' recuperados do CFOP no mês')),
         kpi('Notas sem cliente', int(A0.semCliente) + ' de ' + int(A0.notas), (A0.notas ? pct(A0.semCliente / A0.notas) + ' das notas' : '') + ' · mês inteiro', 'g'));
       const linhasIt = (l) => l.map((x) => [dataBR(x.d), x.t, x.vend, x.m, String(x.q).replace('.', ','), brl.format(x.pv), brl.format(x.cu), brl.format(x.ct)]);
       const colsIt = [['Data'], ['Nota'], ['Vendedor'], ['Mercadoria'], ['Qtd', 1], ['Vendido', 1], ['Custo unit.', 1], ['Custo total', 1]];
