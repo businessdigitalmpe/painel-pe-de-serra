@@ -376,6 +376,31 @@ details.day > summary span:first-child { flex: 1; }
     c.append(w, mk('p', 'note', nota)); return c;
   };
 
+  // Colunas do ano: faturamento por mês com marca da meta
+  const colunasAno = (host, rows) => {
+    const draw = () => {
+      host.replaceChildren();
+      const W = Math.max(300, host.clientWidth || 700), H = 260, m = { t: 14, r: 8, b: 26, l: 56 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+      const mx = Math.max(1, ...rows.map((r) => Math.max(r.fat || 0, r.meta || 0))); const step = niceStep(mx / 4); const top = Math.ceil(mx / step) * step;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Faturamento por mês' });
+      for (let v = 0; v <= top + 1e-6; v += step) { const y = m.t + ih - (v / top) * ih; svg.append(sv('line', { x1: m.l, x2: W - m.r, y1: y, y2: y, class: 'grid-line' })); const tx = sv('text', { x: m.l - 6, y: y + 4, 'text-anchor': 'end', class: 'tick' }); tx.textContent = kfmt(v); svg.append(tx); }
+      const bw = iw / rows.length, gap = Math.min(10, bw * 0.28); const tip = mk('div', 'tip hidden');
+      rows.forEach((r, i) => {
+        const x = m.l + i * bw + gap / 2, w = Math.max(2, bw - gap);
+        if (r.fat != null) { const h = (r.fat / top) * ih; svg.append(sv('rect', { x, y: m.t + ih - h, width: w, height: h, rx: 3, fill: r.meta && r.fat >= r.meta ? 'var(--green)' : 'var(--blue)', opacity: r.fonte === 'Planilha' ? 0.6 : 1 })); }
+        if (r.meta) { const y = m.t + ih - (r.meta / top) * ih; svg.append(sv('line', { x1: x - 2, x2: x + w + 2, y1: y, y2: y, stroke: 'var(--amber)', 'stroke-width': 3, 'stroke-linecap': 'round' })); }
+        const tx = sv('text', { x: m.l + (i + .5) * bw, y: H - 8, 'text-anchor': 'middle', class: 'tick' }); tx.textContent = r.label.slice(0, 3); svg.append(tx);
+        const hit = sv('rect', { x: m.l + i * bw, y: m.t, width: bw, height: ih, fill: 'transparent' });
+        const show = (ev) => { tip.replaceChildren(mk('div', 'd', r.label + ' · ' + r.fonte));
+          [['Faturamento', r.fat != null ? brl.format(r.fat) : '—'], ['Meta', r.meta ? brl.format(r.meta) : '—'], ['% da meta', r.fat != null && r.meta ? pct(r.fat / r.meta) : '—']].forEach(([a, b]) => { const l = mk('div', 'r'); l.append(mk('span', '', a), mk('b', '', b)); tip.append(l); });
+          tip.classList.remove('hidden'); const bx = host.getBoundingClientRect(); const px = (ev.clientX ?? bx.left) - bx.left; const tw = tip.offsetWidth; tip.style.left = Math.max(0, Math.min(bx.width - tw, px - tw / 2)) + 'px'; tip.style.top = '-8px'; };
+        hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show); hit.addEventListener('pointerleave', () => tip.classList.add('hidden')); svg.append(hit);
+      });
+      host.append(svg, tip);
+    };
+    charts.push(draw); draw();
+  };
+
   // ---------- estrutura comum: filtros + abas ----------
   const montar = (P, abas, extraFiltros) => {
     const app = $('#app'); app.replaceChildren(); charts.length = 0;
@@ -447,7 +472,7 @@ details.day > summary span:first-child { flex: 1; }
   const viewAdmin = (P) => {
     $('#titulo').textContent = 'Vendas Pé de Serra';
     const sDe = dateIn(), sAte = dateIn(), sVend = mk('select'), sForma = mk('select'), sTipo = mk('select'), sSec = mk('select'); const lp = botaoLimpar();
-    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['estoque', 'Estoque'], ['alertas', 'Alertas']],
+    const { sMes, paineis } = montar(P, [['visao', 'Visão geral'], ['ano', 'Comparativo do ano'], ['pag', 'Pagamentos'], ['merc', 'Mercadorias'], ['equipe', 'Equipe e comissão'], ['romaneio', 'Romaneio'], ['compras', 'Compras x Vendas'], ['bombear', 'Transferência Bombear'], ['estoque', 'Estoque'], ['alertas', 'Alertas']],
       [campo('f-de', 'De', sDe), campo('f-ate', 'Até', sAte), campo('f-vend', 'Vendedor', sVend), campo('f-forma', 'Forma de pagamento', sForma), campo('f-tipo', 'Tipo de nota', sTipo), campo('f-secao', 'Seção (mercadorias)', sSec), lp.f]);
     const busca = { v: '' }; let romSel = ''; const estF = { st: 'alertas', sec: '', q: '' };
     const notas = (m) => Object.keys(P.vendedores).flatMap((vend) => ((P.vendedores[vend][m] || {}).dias || []).flatMap((dd) => dd.n.map((n) => ({ ...n, vend, iso: isoDe(dd), dl: dd.d, tipo: tipoDe(n.t) }))));
@@ -493,6 +518,33 @@ details.day > summary span:first-child { flex: 1; }
       const mapa = new Map();
       ns.forEach((n) => { const e = mapa.get(n.iso) || { iso: n.iso, label: n.iso.slice(8), full: n.dl, partes: new Map() }; e.partes.set(n.vend, (e.partes.get(n.vend) || 0) + n.v); mapa.set(n.iso, e); });
       colunas(ch, [...mapa.values()].sort((a, b) => (a.iso < b.iso ? -1 : 1)).map((e) => ({ label: e.label, full: e.full, partes: nomes.filter((n) => e.partes.has(n)).map((n) => ({ s: n, v: e.partes.get(n) })) })), nomes);
+
+      // Comparativo do ano (mês a mês; não segue os filtros)
+      const pan = paineis.ano; pan.replaceChildren();
+      const anosD = Object.keys(P.ano || {}).sort();
+      if (!anosD.length) pan.append(mk('div', 'empty', 'Sem dados do ano.'));
+      else {
+        const anoSel = (sMes.value || '').slice(0, 4); const A = P.ano[anosD.includes(anoSel) ? anoSel : anosD[anosD.length - 1]];
+        const com = A.filter((r) => r.fat != null), tot = sum(com, (r) => r.fat), metaTot = sum(A, (r) => r.meta || 0), metaCom = sum(com, (r) => r.meta || 0);
+        const melhor = com.reduce((a, r) => (!a || r.fat > a.fat ? r : a), null), bat = com.filter((r) => r.meta && r.fat >= r.meta).length;
+        const ka = mk('div', 'kpis');
+        ka.append(kpi('Faturamento no ano', brl.format(tot), com.length + ' meses com faturamento'),
+          kpi('Meta do ano', pct(tot / (metaTot || 1)), brl.format(metaTot) + ' somando as metas mensais', 'g', tot / (metaTot || 1)),
+          kpi('Média por mês', brl.format(com.length ? tot / com.length : 0), 'nos meses com faturamento'),
+          kpi('Melhor mês', melhor ? melhor.label : '—', melhor ? brl.format(melhor.fat) : '', 'a'),
+          kpi('Metas batidas', bat + ' de ' + com.length, metaCom ? pct(tot / metaCom) + ' da meta nos meses com dado' : '', 'g'));
+        const cg = card('ano-grafico', 'Faturamento mês a mês', 'wide'); const chA = mk('div', 'chart');
+        const lg = mk('div', 'legend'); [['var(--blue)', 'Faturamento'], ['var(--green)', 'Meta batida'], ['var(--amber)', 'Meta do mês']].forEach(([c, t]) => { const x = mk('span'); const i = mk('i'); i.style.background = c; x.append(i, document.createTextNode(t)); lg.append(x); });
+        cg.append(lg, chA, mk('p', 'note', 'Colunas mais claras: meses lançados na planilha, antes do sistema. Julho e agosto estão sem lançamento na planilha.'));
+        const ct = card('ano-tabela', 'Comparativo mensal', 'wide');
+        let ant = null; const linhas = A.map((r) => { const v = r.fat != null && ant != null && ant > 0 ? (r.fat - ant) / ant : null; if (r.fat != null) ant = r.fat;
+          return [r.label, r.fat != null ? brl.format(r.fat) : '—', r.meta ? brl.format(r.meta) : '—', r.fat != null && r.meta ? pct(r.fat / r.meta) : '—', r.fat != null && r.meta ? brl.format(r.fat - r.meta) : '—',
+            v == null ? '—' : (v >= 0 ? '+' : '') + pct(v), r.notas != null ? int(r.notas) : '—', r.ticket != null ? brl.format(r.ticket) : '—', r.bombear ? brl.format(r.bombear) : '—', r.fonte]; });
+        ct.append(tabela([['Mês'], ['Faturamento', 1], ['Meta', 1], ['% da meta', 1], ['Diferença', 1], ['vs mês anterior', 1], ['Notas', 1], ['Ticket', 1], ['Bombear (fora)', 1], ['Fonte']], linhas,
+          ['Total', brl.format(tot), brl.format(metaTot), pct(tot / (metaTot || 1)), brl.format(tot - metaCom), '', int(sum(com, (r) => r.notas || 0)), '', brl.format(sum(A, (r) => r.bombear || 0)), '']),
+          mk('p', 'note', 'Janeiro a setembro vêm da planilha "VF Dashboard Faturamento 2026"; de outubro em diante, do sistema (MIX), sem as transferências para a Bombear. "vs mês anterior" compara com o último mês com faturamento. A diferença do total considera só a meta dos meses com faturamento.'));
+        pan.append(ka, cg, ct); colunasAno(chA, A);
+      }
 
       // Pagamentos
       const pp = paineis.pag; pp.replaceChildren(); const gp = mk('div', 'grid');
